@@ -25,6 +25,23 @@ window.onbeforeunload = function() {
 
 const MAX_WATCHPOINTS = 10;
 
+// MV3: globals previously injected via inline <script> are now passed via DOM
+// data attributes set by the content script before these scripts are loaded.
+var cetusOptions;
+var cetusPatches;
+var cetusCallbacks;
+
+(function() {
+    const optStr = document.documentElement.getAttribute('data-cetus-options');
+    if (optStr) { try { cetusOptions = JSON.parse(optStr); } catch(e) {} }
+
+    const patchStr = document.documentElement.getAttribute('data-cetus-patches');
+    if (patchStr) { try { cetusPatches = JSON.parse(patchStr); } catch(e) {} }
+
+    const cbStr = document.documentElement.getAttribute('data-cetus-callbacks');
+    if (cbStr) { try { cetusCallbacks = JSON.parse(cbStr); } catch(e) {} }
+})();
+
 const ENABLE_WP_NONE  = 0;
 const ENABLE_WP_READ  = 1;
 const ENABLE_WP_WRITE = 2;

@@ -1401,3 +1401,13 @@ document.getElementById("selectInstances").onchange = function(e) {
         id: e.target.value
     });
 }
+
+// MV3: polling moved here from background service worker (which can be suspended).
+// The devtools panel stays alive as long as it's open.
+setInterval(function() {
+    extension.sendBGMessage('pollBookmarks');
+}, 1000);
+
+setInterval(function() {
+    extension.sendBGMessage('pollMemoryViewer');
+}, 250);

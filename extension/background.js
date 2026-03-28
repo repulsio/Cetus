@@ -150,6 +150,7 @@ class WASMInstance {
             flags: 0,
         };
 
+        this.saveState();
         this.updateBookmarks();
     }
 
@@ -159,6 +160,7 @@ class WASMInstance {
         }
 
         delete this.instanceData.bookmarks[memAddr];
+        this.saveState();
         this.updateBookmarks();
 
         this.removeWatchpoint(memAddr);
@@ -250,6 +252,7 @@ class WASMInstance {
         }
 
         this.updateBookmarks();
+        this.saveState();
     }
 
     _updateWatchpoint(index) {
@@ -296,6 +299,11 @@ class WASMInstance {
             this.instanceData.stackTraces = [];
         }
         this.instanceData.stackTraces.push(newTrace);
+    }
+
+    saveState() {
+        const parts = this.instanceId.split(":");
+        saveInstanceState(parts[0], this.instanceId, this.instanceData);
     }
 }
 
@@ -507,6 +515,23 @@ class WindowInstance {
                     targetWindow.currentInstance().instanceData.memoryViewer.startAddress = msgBody.startAddress;
 
                     break;
+                case "pollBookmarks":
+                    for (const address of Object.keys(currentInstance.instanceData.bookmarks)) {
+                        currentInstance.sendContentMessage("queryMemory", {
+                            address: parseInt(address),
+                            memType: currentInstance.instanceData.bookmarks[address].memType,
+                        });
+                    }
+
+                    break;
+                case "pollMemoryViewer":
+                    if (currentInstance.instanceData.memoryViewer.enabled) {
+                        currentInstance.sendContentMessage("queryMemoryBytes", {
+                            address: currentInstance.instanceData.memoryViewer.startAddress,
+                        });
+                    }
+
+                    break;
                 case "instanceChange":
                     const newInstance = msgBody.id;
 
@@ -522,8 +547,7 @@ class WindowInstance {
             return true;
         };
 
-        if (typeof chrome.extension.onConnect !== "undefined") {
-            chrome.extension.onConnect.addListener(function(channel) {
+        chrome.runtime.onConnect.addListener(function(channel) {
                 if (targetWindow._popupChannel !== null) {
                     return;
                 }
@@ -533,19 +557,6 @@ class WindowInstance {
                 targetWindow._popupChannel.onMessage.addListener(popupMessageListener);
                 targetWindow._popupChannel.onDisconnect.addListener(popupDisconnectListener);
             });
-        }
-        else {
-            browser.runtime.onConnect.addListener(function(channel) {
-                if (targetWindow._popupChannel !== null) {
-                    return;
-                }
-
-                targetWindow._popupChannel = channel;
-
-                targetWindow._popupChannel.onMessage.addListener(popupMessageListener);
-                targetWindow._popupChannel.onDisconnect.addListener(popupDisconnectListener);
-            });
-        }
     }
 
     popupRestore() {
@@ -690,7 +701,36 @@ class BackgroundExtension {
     }
 }
 
-bgExtension = new BackgroundExtension();
+const bgExtension = new BackgroundExtension();
+
+// MV3: helpers to persist instance state across service worker suspension.
+// chrome.storage.session is in-memory, survives suspension, clears on browser close.
+function sessionKey(documentId, instanceId) {
+    return "cetus_|" + documentId + "|" + instanceId;
+}
+
+function saveInstanceState(documentId, instanceId, instanceData) {
+    const key = sessionKey(documentId, instanceId);
+    chrome.storage.session.set({ [key]: instanceData });
+}
+
+async function restoreSessionState() {
+    const data = await chrome.storage.session.get(null);
+    for (const key of Object.keys(data)) {
+        if (!key.startsWith("cetus_|")) continue;
+        const parts = key.split("|");
+        const documentId = parts[1];
+        const instanceId = parts[2];
+        let win = bgExtension.getWindow(documentId);
+        if (!win) win = bgExtension.addWindow(documentId);
+        if (win.getInstance(instanceId) === null) {
+            const inst = win.addInstance(instanceId, data[key].url);
+            inst.instanceData = data[key];
+        }
+    }
+}
+
+restoreSessionState();
 
 // This listener receives commands directly from the page
 // As such, all inputs should be treated as untrusted
@@ -746,6 +786,8 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
             newInstance.instanceData.initialized = true;
             newInstance.instanceData.url = pageUrl;
             newInstance.instanceData.symbols = symbols;
+
+            saveInstanceState(msgSrcWindow, msgSrcInstance, newInstance.instanceData);
 
             targetWindow.sendPopupMessage(msgSrcInstance, "init", {
                 url: pageUrl,
@@ -811,6 +853,8 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
 
             targetInstance.instanceData.searchForm.valueType = resultMemType;
 
+            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData);
+
             targetWindow.passthruPopupMessage(msg);
 
             targetWindow.pendingSearch = false;
@@ -848,6 +892,8 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
 
             targetInstance.instanceData.stringForm.results.count = count;
             targetInstance.instanceData.stringForm.results.object = resultObj;
+
+            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData);
 
             targetWindow.passthruPopupMessage(msg);
 
@@ -948,6 +994,8 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
         case "instanceQuit":
             targetWindow.removeInstance(targetInstance);
 
+            chrome.storage.session.remove(sessionKey(msgSrcWindow, msgSrcInstance));
+
             targetWindow.sendPopupMessage(msgSrcInstance, "instanceQuit");
 
             break;
@@ -955,44 +1003,3 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
 
     return true;
 });
-
-setInterval(function() {
-    let allWindows = bgExtension.windows;
-
-    for (let key in allWindows) {
-        const thisWindow = allWindows[key];
-        const currentInstance = thisWindow.currentInstance();
-
-        if (currentInstance === null) {
-            return;
-        }
-
-        for (const address of Object.keys(currentInstance.instanceData.bookmarks)) {
-            const memType = currentInstance.instanceData.bookmarks[address].memType;
-
-            currentInstance.sendContentMessage("queryMemory", {
-                address: parseInt(address),
-                memType: memType,
-            });
-        }
-    }
-}, 1000);
-
-setInterval(function() {
-    let allWindows = bgExtension.windows;
-
-    for (let key in allWindows) {
-        const thisWindow = allWindows[key];
-        const currentInstance = thisWindow.currentInstance();
-
-        if (currentInstance === null) {
-            return;
-        }
-
-        if (currentInstance.instanceData.memoryViewer.enabled) {
-            sendContentMessage("queryMemoryBytes", {
-                address: thisWindow.instanceData.memoryViewer.startAddress,
-            });
-        }
-    }
-}, 250);
