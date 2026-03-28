@@ -19,21 +19,14 @@ importScripts("/shared/utils.js");
 const MAX_WATCHPOINTS = 10;
 
 class WASMInstance {
-    constructor(instanceId, url, parentWindow) {
+    constructor(instanceId, url, parentWindow, contentTab) {
         // The saved instance ID should only be used for actions triggered from the UI. Under other circumstances, it's possible
         // for the saved instance ID is in the middle of an action.
         this.instanceId = instanceId;
         this.url = url;
         this.parentWindow = parentWindow;
 
-        this.contentTab = null;
-
-        let _this = this;
-        chrome.tabs.query({ active: true }, function(tabs) {
-            // We do not query currentWindow because a detached dev tools panel may break
-            // this assumtion. See issue #16
-            _this.contentTab = tabs[0];
-        });
+        this.contentTabId = contentTab ? contentTab.id : null;
 
         // This object is a serializable object containing all the data needed to be passed between the background page and the UI
         this.instanceData = {
@@ -137,7 +130,7 @@ class WASMInstance {
         };
 
         try {
-            chrome.tabs.sendMessage(this.contentTab.id, msg);
+            chrome.tabs.sendMessage(this.contentTabId, msg);
         }
         catch (e) {
             // TODO Handle tab closed
@@ -305,7 +298,7 @@ class WASMInstance {
 
     saveState() {
         const parts = this.instanceId.split(":");
-        saveInstanceState(parts[0], this.instanceId, this.instanceData);
+        saveInstanceState(parts[0], this.instanceId, this.instanceData, this.contentTabId);
     }
 }
 
@@ -613,7 +606,7 @@ class WindowInstance {
         }
     }
 
-    addInstance(instanceId, pageUrl) {
+    addInstance(instanceId, pageUrl, contentTab) {
         if (this.getInstance(instanceId) !== null) {
             return;
         }
@@ -623,7 +616,7 @@ class WindowInstance {
             this.instanceId = instanceId;
         }
 
-        const newInstance = new WASMInstance(instanceId, pageUrl, this);
+        const newInstance = new WASMInstance(instanceId, pageUrl, this, contentTab);
         this.instances.push(newInstance);
         return newInstance;
     }
@@ -711,9 +704,9 @@ function sessionKey(documentId, instanceId) {
     return "cetus_|" + documentId + "|" + instanceId;
 }
 
-function saveInstanceState(documentId, instanceId, instanceData) {
+function saveInstanceState(documentId, instanceId, instanceData, tabId) {
     const key = sessionKey(documentId, instanceId);
-    chrome.storage.session.set({ [key]: instanceData });
+    chrome.storage.session.set({ [key]: { instanceData: instanceData, tabId: tabId } });
 }
 
 async function restoreSessionState() {
@@ -723,11 +716,13 @@ async function restoreSessionState() {
         const parts = key.split("|");
         const documentId = parts[1];
         const instanceId = parts[2];
+        const saved = data[key];
         let win = bgExtension.getWindow(documentId);
         if (!win) win = bgExtension.addWindow(documentId);
         if (win.getInstance(instanceId) === null) {
-            const inst = win.addInstance(instanceId, data[key].url);
-            inst.instanceData = data[key];
+            const contentTab = saved.tabId ? { id: saved.tabId } : null;
+            const inst = win.addInstance(instanceId, saved.instanceData.url, contentTab);
+            inst.instanceData = saved.instanceData;
         }
     }
 }
@@ -783,13 +778,13 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
                 targetWindow = bgExtension.addWindow(msgSrcWindow);
             }
 
-            const newInstance = targetWindow.addInstance(msgSrcInstance, pageUrl);
+            const newInstance = targetWindow.addInstance(msgSrcInstance, pageUrl, msgSender.tab);
 
             newInstance.instanceData.initialized = true;
             newInstance.instanceData.url = pageUrl;
             newInstance.instanceData.symbols = symbols;
 
-            saveInstanceState(msgSrcWindow, msgSrcInstance, newInstance.instanceData);
+            saveInstanceState(msgSrcWindow, msgSrcInstance, newInstance.instanceData, msgSender.tab.id);
 
             targetWindow.sendPopupMessage(msgSrcInstance, "init", {
                 url: pageUrl,
@@ -855,7 +850,7 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
 
             targetInstance.instanceData.searchForm.valueType = resultMemType;
 
-            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData);
+            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData, msgSender.tab.id);
 
             targetWindow.passthruPopupMessage(msg);
 
@@ -895,7 +890,7 @@ chrome.runtime.onMessage.addListener(function(msgRaw, msgSender) {
             targetInstance.instanceData.stringForm.results.count = count;
             targetInstance.instanceData.stringForm.results.object = resultObj;
 
-            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData);
+            saveInstanceState(msgSrcWindow, msgSrcInstance, targetInstance.instanceData, msgSender.tab.id);
 
             targetWindow.passthruPopupMessage(msg);
 
