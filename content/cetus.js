@@ -331,7 +331,7 @@ class Cetus {
         return searchObj;
     }
 
-    search(searchComparison, searchMemType, searchMemAlign, searchParam = null, lowerBound = 0, upperBound = 0xFFFFFFFF) {
+    search(searchComparison, searchMemType, searchMemAlign, searchParam = null, searchDelta = null, lowerBound = 0, upperBound = 0xFFFFFFFF) {
         this.createSearchMemory(searchMemType, searchMemAlign);
 
         const memSize = this.getMemorySize();
@@ -362,33 +362,45 @@ class Cetus {
 
         switch (searchComparison) {
             case "eq":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue == searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) == searchDelta) :
                     ((current, saved) => current == saved);
                 break;
             case "ne":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue != searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) != searchDelta) :
                     ((current, saved) => current != saved);
                 break;
             case "lt":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue < searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) < searchDelta) :
                     ((current, saved) => current < saved);
                 break;
             case "lte":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue <= searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) <= searchDelta) :
                     ((current, saved) => current <= saved);
                 break;
             case "gt":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue > searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) > searchDelta) :
                     ((current, saved) => current > saved);
                 break;
             case "gte":
-                comparator = (searchParam !== null) ? 
+                comparator = (searchParam !== null) ?
                     ((memValue) => memValue >= searchParam) :
+                    (searchDelta !== null) ?
+                    ((current, saved) => (current - saved) >= searchDelta) :
                     ((current, saved) => current >= saved);
                 break;
             default:
@@ -919,6 +931,7 @@ window.addEventListener("cetusMsgOut", function(msgRaw) {
             const searchMemType     = msgBody.memType;
             const searchMemAlign    = msgBody.memAlign;
             const searchComparison  = msgBody.compare;
+            const searchDelta       = msgBody.delta;
             const searchLower       = msgBody.lower;
             const searchUpper       = msgBody.upper;
             const searchParam       = msgBody.param;
@@ -935,6 +948,7 @@ window.addEventListener("cetusMsgOut", function(msgRaw) {
                                             searchMemType,
                                             searchMemAlign,
                                             searchParam,
+                                            searchDelta,
                                             searchLower,
                                             searchUpper);
             }

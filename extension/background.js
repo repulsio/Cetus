@@ -348,6 +348,7 @@ class WindowInstance {
                     const searchMemType = msgBody.memType;
                     const searchMemAlign = msgBody.memAlign;
                     const searchComp = msgBody.compare;
+                    const searchDelta = msgBody.delta;
                     const searchLower = msgBody.lower;
                     const searchUpper = msgBody.upper;
 
@@ -357,6 +358,7 @@ class WindowInstance {
                     currentInstance.instanceData.searchForm.valueType = searchMemType;
                     currentInstance.instanceData.searchForm.memAlign = searchMemAlign;
                     currentInstance.instanceData.searchForm.comparison = searchComp;
+                    currentInstance.instanceData.searchForm.delta = searchDelta;
                     currentInstance.instanceData.searchForm.rangeLower = searchLower;
                     currentInstance.instanceData.searchForm.rangeUpper = searchUpper;
 
@@ -364,6 +366,7 @@ class WindowInstance {
                     forwardMsg.memType = searchMemType;
                     forwardMsg.memAlign = searchMemAlign;
                     forwardMsg.compare = searchComp;
+                    forwardMsg.delta = searchDelta;
                     forwardMsg.lower = searchLower;
                     forwardMsg.upper = searchUpper;
 

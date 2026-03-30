@@ -37,6 +37,7 @@ const clearSearchForm = function() {
 	document.getElementById('results').innerHTML = '';
 
 	document.getElementById('searchParam').value = '';
+	document.getElementById('searchDelta').value = '';
 	document.getElementById('searchLower').value = '';
 	document.getElementById('searchUpper').value = '';
 
@@ -90,6 +91,9 @@ document.getElementById('searchForm').onsubmit = function(e) {
 
     }
 
+	let oldDelta = form.delta.value;
+	let newDelta = null;
+
 	if (oldParam == "") {
 		oldParam = null;
     }
@@ -131,12 +135,27 @@ document.getElementById('searchForm').onsubmit = function(e) {
         }
     }
 
+	if (oldDelta != "") {
+		if (bigintIsNaN(oldDelta)) {
+			console.warn("Got invalid delta " + oldDelta);
+			return;
+		}
+
+		if (memType == "f32" || memType == "f64") {
+			newDelta = parseFloat(oldDelta);
+		}
+		else {
+			newDelta = parseInt(oldDelta);
+		}
+	}
+
 	// TODO Make consistent with background.js
 	extension.sendBGMessage('search', {
 		memType: memType,
         memAlign: memAlign,
 		compare: compare,
 		param: newParam,
+		delta: newDelta,
 		lower: lowerAddr,
 		upper: upperAddr
 	});
